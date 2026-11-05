@@ -2,11 +2,11 @@ import { Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { useDashboard } from "../../hooks/useDashboard";
-import { dashboardNav } from "../../data/navigation";
+import { adminNav, dashboardNav } from "../../data/navigation";
 import Modal from "../ui/Modal";
 
 export default function SearchDialog() {
-  const { searchOpen, setSearchOpen, account } = useDashboard();
+  const { searchOpen, setSearchOpen, account, isAdmin, readOnly } = useDashboard();
   const navigate = useNavigate();
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
@@ -14,8 +14,8 @@ export default function SearchDialog() {
   const ledger = account?.ledger;
   const results = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    const pages = dashboardNav
-      .filter((item) => !needle || item.label.toLowerCase().includes(needle))
+    const pages = (isAdmin ? [...dashboardNav, adminNav] : dashboardNav)
+      .filter((item) => !(readOnly && item.restricted) && (!needle || item.label.toLowerCase().includes(needle)))
       .map((item) => ({ id: item.to, label: item.label, hint: "Page", to: item.to }));
     const records = needle
       ? (ledger ?? [])
@@ -29,7 +29,7 @@ export default function SearchDialog() {
           }))
       : [];
     return [...pages, ...records].slice(0, 12);
-  }, [ledger, query]);
+  }, [isAdmin, ledger, query, readOnly]);
 
   const safeActive = results.length ? Math.min(active, results.length - 1) : 0;
 

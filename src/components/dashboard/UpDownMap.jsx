@@ -2,7 +2,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
 import { planConfig } from "../../data/planConfig";
 import cx from "../../lib/cx";
-import { formatCents } from "../../lib/money";
+import { formatBps, formatCents } from "../../lib/money";
 import { upDownPoolCents } from "../../lib/plan";
 import Tabs from "../ui/Tabs";
 
@@ -44,9 +44,9 @@ function Dots({ count, eligible, side, onHover, active, offsetY, reduce }) {
 }
 
 /**
- * Upline and downline positions for a tier. Filled positions have an eligible participant; open ones
- * are unfilled. The pool shown is what a stake funds — never an individual share, because the split
- * between positions is a backend rule.
+ * Upline and downline positions for a tier. Filled positions have an eligible participant (an active
+ * stake among the nearest neighbours on the global join-order line); open ones are unfilled. Each
+ * eligible neighbour receives a fixed 0.45% of a stake; the pool shown is the ceiling if all fill.
  */
 export default function UpDownMap({ upDown, stakeCents }) {
   const reduce = useReducedMotion();
@@ -120,8 +120,8 @@ export default function UpDownMap({ upDown, stakeCents }) {
         {[
           ["Upline eligible", `${upEligible} / ${tier.upline}`, "bg-teal"],
           ["Downline eligible", `${downEligible} / ${tier.downline}`, "bg-accent"],
-          [isCurrent ? "Pool your stake funds" : "Pool at tier minimum", formatCents(upDownPoolCents(poolBase ?? 0)), null],
-          ["Allocation", `${planConfig.upDown.poolBps / 100}% of stake`, null],
+          [isCurrent ? "Most your stake pays" : "Most at tier minimum", formatCents(upDownPoolCents(poolBase ?? 0)), null],
+          ["Per neighbour", `${formatBps(planConfig.upDown.perRecipientBps)} of stake`, null],
         ].map(([label, value, swatch]) => (
           <div key={label} className="dash-card-flat px-3 py-2.5">
             <dt className="flex items-center gap-1.5 text-xs text-mist">

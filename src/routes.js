@@ -7,6 +7,7 @@ export const DashboardShell = lazyRoute(() => import("./components/layout/Dashbo
 export const publicPages = {
   "sign-in": lazyRoute(() => import("./pages/SignIn")),
   "get-started": lazyRoute(() => import("./pages/GetStarted")),
+  overview: lazyRoute(() => import("./pages/Overview")),
   privacy: lazyRoute(() => import("./pages/Privacy")),
   terms: lazyRoute(() => import("./pages/Terms")),
 };
@@ -22,11 +23,10 @@ export const dashboardPages = {
   ranks: lazyRoute(() => import("./pages/dashboard/RankAchievements")),
   withdrawals: lazyRoute(() => import("./pages/dashboard/Withdrawals")),
   transactions: lazyRoute(() => import("./pages/dashboard/Transactions")),
-  restake: lazyRoute(() => import("./pages/dashboard/Restake")),
   "community-fund": lazyRoute(() => import("./pages/dashboard/CommunityFund")),
   notifications: lazyRoute(() => import("./pages/dashboard/Notifications")),
   profile: lazyRoute(() => import("./pages/dashboard/Profile")),
-  help: lazyRoute(() => import("./pages/dashboard/Help")),
+  admin: lazyRoute(() => import("./pages/dashboard/AdminOverview")),
 };
 export const DashboardNotFound = lazyRoute(() => import("./pages/dashboard/NotFound"));
 

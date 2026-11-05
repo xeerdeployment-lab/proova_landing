@@ -7,17 +7,21 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
+    "test": "vitest run",
+    "seed:chain": "node scripts/seed-referral-chain.mjs",
     "preview": "vite preview"
   },
   "dependencies": {
     "@react-three/fiber": "^9.8.2",
+    "@walletconnect/ethereum-provider": "^2.26.0",
     "lucide-react": "^1.61.0",
     "motion": "^14.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "react-router": "^8.5.0",
     "recharts": "^3.10.1",
-    "three": "^0.186.1"
+    "three": "^0.186.1",
+    "viem": "^2.57.12"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.3",
@@ -26,6 +30,7 @@
     "@vitejs/plugin-react": "^6.1.2",
     "oxlint": "^1.88.0",
     "tailwindcss": "^4.3.3",
-    "vite": "^8.3.4"
+    "vite": "^8.3.4",
+    "vitest": "^5.0.5"
   }
 }

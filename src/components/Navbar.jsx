@@ -1,13 +1,19 @@
-import { ArrowRight, ArrowUpRight, Menu, X } from "lucide-react";
+import { ArrowRight, ArrowUpRight, LogOut, Menu, Wallet, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useId, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { navLinks } from "../data/content";
+import { useLogout } from "../hooks/useLogout";
+import { useWalletAuth } from "../hooks/useWalletAuth";
+import { shortAddress } from "../lib/format";
 import { ease } from "../lib/motion";
 import Button from "./Button";
 import Logo from "./Logo";
 
 export default function Navbar() {
+  const auth = useWalletAuth();
+  const signedIn = auth.authenticated && Boolean(auth.address);
+  const { logout, loggingOut } = useLogout();
   const [scrolled, setScrolled] = useState(() => window.scrollY > 24);
   const [open, setOpen] = useState(false);
   const [section, setSection] = useState("top");
@@ -112,19 +118,44 @@ export default function Navbar() {
               <span className="status-dot pulse-dot" aria-hidden="true" />
               Preview build
             </span>
-            <Link to="/sign-in" className="hud-label px-3 py-2 text-[0.68rem] text-mist transition-colors hover:text-cyan">
-              Sign In
-            </Link>
-            <Button to="/get-started" variant="lux" className="group">
-              Get Started
-              <ArrowRight size={15} className="transition-transform duration-300 group-hover:translate-x-0.5 motion-reduce:transition-none" aria-hidden="true" />
-            </Button>
+            {signedIn ? (
+              <>
+                <span className="hud-label flex items-center gap-2 px-3 py-2 text-[0.68rem] text-cyan" title={auth.address}>
+                  <Wallet size={13} aria-hidden="true" />
+                  {shortAddress(auth.address)}
+                </span>
+                <button
+                  type="button"
+                  className="hud-label inline-flex items-center gap-1.5 px-3 py-2 text-[0.68rem] text-mist transition-colors hover:text-[#f3b4b4]"
+                  onClick={logout}
+                  disabled={loggingOut}
+                  title="Log out and disconnect your wallet"
+                >
+                  <LogOut size={13} aria-hidden="true" />
+                  {loggingOut ? "Logging out" : "Log out"}
+                </button>
+                <Button to="/dashboard" variant="lux" className="group">
+                  Dashboard
+                  <ArrowRight size={15} className="transition-transform duration-300 group-hover:translate-x-0.5 motion-reduce:transition-none" aria-hidden="true" />
+                </Button>
+              </>
+            ) : (
+              <>
+                <Link to="/sign-in" className="hud-label px-3 py-2 text-[0.68rem] text-mist transition-colors hover:text-cyan">
+                  Sign In
+                </Link>
+                <Button to="/get-started" variant="lux" className="group">
+                  Get Started
+                  <ArrowRight size={15} className="transition-transform duration-300 group-hover:translate-x-0.5 motion-reduce:transition-none" aria-hidden="true" />
+                </Button>
+              </>
+            )}
           </div>
 
           <div className="flex items-center gap-2 xl:hidden">
             <span className="hidden min-[440px]:inline-flex">
-              <Button to="/get-started" variant="lux" className="btn-sm whitespace-nowrap">
-                Get Started
+              <Button to={signedIn ? "/dashboard" : "/get-started"} variant="lux" className="btn-sm whitespace-nowrap">
+                {signedIn ? "Dashboard" : "Get Started"}
               </Button>
             </span>
             <button
@@ -191,17 +222,35 @@ export default function Navbar() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: reduce ? 0 : 0.35, ease }}
             >
-              <Button to="/get-started" variant="lux" size="lg">
-                Get Started
-              </Button>
-              <div className="grid grid-cols-2 gap-3">
-                <Button to="/sign-in" variant="glass">
-                  Sign In
-                </Button>
-                <Button to="/dashboard" variant="glass">
-                  Dashboard preview
-                </Button>
-              </div>
+              {signedIn ? (
+                <>
+                  <p className="hud-label flex items-center gap-2 text-[0.68rem] text-cyan">
+                    <Wallet size={13} aria-hidden="true" />
+                    Signed in as {shortAddress(auth.address)}
+                  </p>
+                  <Button to="/dashboard" variant="lux" size="lg">
+                    Open dashboard
+                  </Button>
+                  <Button variant="glass" onClick={logout} disabled={loggingOut}>
+                    <LogOut size={15} aria-hidden="true" />
+                    {loggingOut ? "Logging out…" : "Log out & disconnect wallet"}
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button to="/get-started" variant="lux" size="lg">
+                    Get Started
+                  </Button>
+                  <div className="grid grid-cols-2 gap-3">
+                    <Button to="/sign-in" variant="glass">
+                      Sign In
+                    </Button>
+                    <Button to="/dashboard" variant="glass">
+                      Dashboard preview
+                    </Button>
+                  </div>
+                </>
+              )}
             </motion.div>
           </motion.div>
         ) : null}

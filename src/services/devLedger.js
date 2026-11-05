@@ -22,7 +22,7 @@ import { ApiError } from "./errors";
 
 /**
  * Development ledger: an in-browser stand-in for the member API, loaded only by development builds
- * that have no `VITE_API_URL`. It behaves like the server contract — it owns the clock, validates
+ * that have no `VITE_API_URL`. It behaves like the server contract â€” it owns the clock, validates
  * every request with the plan engine, applies idempotency keys, settles pending records over time,
  * and never trusts amounts computed by the page. Every figure it returns is demo data.
  */
@@ -77,7 +77,7 @@ function notify(target, type, title, body, at) {
   target.notifications.push({ id: nextId(target, "NT"), type, title, body, at });
 }
 
-/* ───────── Seed ───────── */
+/* â”€â”€â”€â”€â”€â”€â”€â”€â”€ Seed â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 const directSpecs = [
   { alias: "riya.s", joined: -(5 * DAY_MS + 22 * HOUR_MS), staked: -(5 * DAY_MS + 20 * HOUR_MS), cents: 12_000, children: 4 },
@@ -194,7 +194,7 @@ function seed(scenario) {
         amountCents: directRewardCents(spec.cents),
         status: "completed",
         sourceId: id,
-        detail: `10% of ${spec.alias}'s confirmed ${formatCents(spec.cents)} stake.`,
+        detail: `9% of ${spec.alias}'s confirmed ${formatCents(spec.cents)} stake.`,
         allocations: [{ label: "Source stake", cents: spec.cents }],
       });
     }
@@ -207,10 +207,10 @@ function seed(scenario) {
       direction: "credit",
       amountCents: cents,
       status: "completed",
-      detail: `Your position's share of the 40% pool from a ${formatCents(sourceCents)} ${side} stake, as settled by the backend.`,
+      detail: `Up/down reward from a ${formatCents(sourceCents)} ${side} stake.`,
       allocations: [
         { label: "Source stake", cents: sourceCents },
-        { label: "Pool funded (40%)", cents: upDownPoolCents(sourceCents) },
+        { label: "Most that stake pays out", cents: upDownPoolCents(sourceCents) },
       ],
       meta: { side },
     }),
@@ -245,7 +245,7 @@ function seed(scenario) {
     amountCents: directRewardCents(pendingDirect.stakeCents),
     status: "pending",
     sourceId: pendingDirect.id,
-    detail: `10% of ${pendingDirect.alias}'s ${formatCents(pendingDirect.stakeCents)} stake. Pending until that stake is confirmed.`,
+    detail: `9% of ${pendingDirect.alias}'s ${formatCents(pendingDirect.stakeCents)} stake. Pending until that stake is confirmed.`,
     allocations: [{ label: "Source stake", cents: pendingDirect.stakeCents }],
   });
 
@@ -271,7 +271,7 @@ function dailyClaimRow(atIso, totalCents, rows) {
     amountCents: totalCents,
     status: "completed",
     detail: "Fixed amount per eligible active user at each level, claimed once per 24 hours.",
-    allocations: rows.filter((row) => row.dailyCents > 0).map((row) => ({ label: `Level ${row.level} · ${row.eligible} × ${formatCents(row.rateCents)}`, cents: row.dailyCents })),
+    allocations: rows.filter((row) => row.dailyCents > 0).map((row) => ({ label: `Level ${row.level} Â· ${row.eligible} Ã— ${formatCents(row.rateCents)}`, cents: row.dailyCents })),
     meta: { levels: rows.map((row) => row.dailyCents) },
   };
 }
@@ -301,7 +301,7 @@ function recordStakeRows(target, stake, status) {
     allocations: [
       { label: `Platform fee (${breakdown.feeLabel})`, cents: breakdown.feeCents },
       { label: `Net allocation (${breakdown.allocationLabel})`, cents: breakdown.allocationCents },
-      { label: "Up/Down pool funded (40%)", cents: upDownPoolCents(stake.amountCents) },
+      { label: "Up/Down paid out (at most)", cents: upDownPoolCents(stake.amountCents) },
     ],
   });
   addRow(target, {
@@ -328,12 +328,11 @@ function recordWithdrawal(target, grossCents, atIso, status) {
     settleAt: status === "pending" ? ms(atIso) + withdrawalSettleMs : null,
     detail: `Withdrawal of ${formatCents(grossCents)}. You receive ${formatCents(split.memberCents)}.`,
     allocations: [
-      { label: `You receive (${split.labels.member} after deduction)`, cents: split.memberCents },
-      { label: `Up/Down income (${split.labels.upDown} after deduction)`, cents: split.upDownCents },
-      { label: `Community fund (${split.labels.community} of deduction)`, cents: split.communityCents },
-      ...split.rankPools.map((pool) => ({ label: `${pool.name} pool (${pool.bps / 100}% of deduction)`, cents: pool.cents })),
-      { label: "Platform (rest of deduction)", cents: split.platformCents },
-    ],
+      { label: `You receive (${split.labels.member} + rounding)`, cents: split.memberCents },
+      { label: `Up/Down income (${split.labels.upDown})`, cents: split.upDownCents },
+      { label: "Community fund", cents: split.communityCents },
+      ...split.rankPools.map((pool) => ({ label: `${pool.name} pool (${pool.bps / 100}%)`, cents: pool.cents })),
+    ].filter((item) => item.cents > 0),
   });
   addRow(target, {
     at: atIso,
@@ -343,24 +342,26 @@ function recordWithdrawal(target, grossCents, atIso, status) {
     amountCents: split.deductionCents,
     status,
     relatedId: withdrawalId,
-    detail: `${split.labels.deduction} deduction on ${withdrawalId}. Funds the community fund, rank pools and platform.`,
+    detail: `${split.labels.deduction} of ${withdrawalId}, paid into the Initiator, Explorer and Builder rank pools.`,
   });
-  addRow(target, {
-    at: atIso,
-    category: "community_fund",
-    label: "Community fund allocation",
-    direction: "allocation",
-    amountCents: split.communityCents,
-    status,
-    relatedId: withdrawalId,
-    detail: `${split.labels.community} of the deduction on ${withdrawalId}.`,
-  });
+  if (split.communityCents > 0) {
+    addRow(target, {
+      at: atIso,
+      category: "community_fund",
+      label: "Community fund allocation",
+      direction: "allocation",
+      amountCents: split.communityCents,
+      status,
+      relatedId: withdrawalId,
+      detail: `${split.labels.community} of ${withdrawalId}.`,
+    });
+  }
   return withdrawalId;
 }
 
 let state = load();
 
-/* ───────── Settlement ───────── */
+/* â”€â”€â”€â”€â”€â”€â”€â”€â”€ Settlement â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 function settle() {
   const t = now();
@@ -413,8 +414,8 @@ function settle() {
         const allowed = Math.min(reward.amountCents, snapshot().capability.remainingCents);
         reward.detail =
           allowed === reward.amountCents
-            ? `10% of ${direct.alias}'s confirmed ${formatCents(direct.stakeCents)} stake.`
-            : `10% of ${direct.alias}'s ${formatCents(direct.stakeCents)} stake, clipped to the remaining reward capability.`;
+            ? `9% of ${direct.alias}'s confirmed ${formatCents(direct.stakeCents)} stake.`
+            : `9% of ${direct.alias}'s ${formatCents(direct.stakeCents)} stake, clipped to the remaining reward capability.`;
         reward.status = allowed > 0 ? "completed" : "rejected";
         reward.amountCents = allowed;
       }
@@ -425,7 +426,7 @@ function settle() {
   if (changed) save();
 }
 
-/* ───────── Account snapshot (the authoritative calculation) ───────── */
+/* â”€â”€â”€â”€â”€â”€â”€â”€â”€ Account snapshot (the authoritative calculation) â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 function snapshot() {
   const t = now();
@@ -621,7 +622,7 @@ function buildTree(member, directs, active, rankName) {
   };
 }
 
-/* ───────── Requests ───────── */
+/* â”€â”€â”€â”€â”€â”€â”€â”€â”€ Requests â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 
 function idempotent(key, fingerprint, run) {
   if (!key) throw new ApiError("idempotency_required", "This request needs an idempotency key.", 400);

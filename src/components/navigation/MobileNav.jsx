@@ -1,13 +1,15 @@
 import { motion, useReducedMotion } from "motion/react";
 import { NavLink } from "react-router";
-import { dashboardNav, mobileNav } from "../../data/navigation";
+import { dashboardNav, mobileNav, mobileNavReadOnly } from "../../data/navigation";
+import { useDashboard } from "../../hooks/useDashboard";
 import cx from "../../lib/cx";
 import { ease } from "../../lib/motion";
 
 /** Bottom tab bar for phones and tablets. Every other page stays one tap away in the header menu. */
 export default function MobileNav() {
   const reduce = useReducedMotion();
-  const items = mobileNav.map((to) => dashboardNav.find((item) => item.to === to));
+  const { readOnly } = useDashboard();
+  const items = (readOnly ? mobileNavReadOnly : mobileNav).map((to) => dashboardNav.find((item) => item.to === to));
 
   return (
     <nav

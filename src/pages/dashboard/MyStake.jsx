@@ -1,5 +1,4 @@
 import { ArrowRight, Coins } from "lucide-react";
-import { Link } from "react-router";
 import DashHeading from "../../components/dashboard/DashHeading";
 import TxProgress from "../../components/dashboard/TxProgress";
 import { CoinStack } from "../../components/dashboard/Visuals";
@@ -11,13 +10,32 @@ import { planConfig } from "../../data/planConfig";
 import { useAccount } from "../../hooks/useAccount";
 import cx from "../../lib/cx";
 import { formatDate } from "../../lib/dates";
-import { formatCents } from "../../lib/money";
+import { formatBps, formatCents } from "../../lib/money";
 import { upDownTierFor } from "../../lib/plan";
 import usePageTitle from "../../lib/usePageTitle";
 
 function CurrentStake({ account }) {
   const { stake, upDown, capability } = account;
   const current = stake.active ?? stake.pending;
+
+  if (!current && stake.restake.required) {
+    return (
+      <section className="hero-surface flex flex-col gap-6 p-6 sm:flex-row sm:items-center sm:p-8">
+        <CoinStack cents={null} className="h-32 w-32 shrink-0" />
+        <div>
+          <p className="kicker text-mint/80">Stake closed</p>
+          <h2 className="mt-2 text-2xl font-semibold tracking-[-0.02em]">Your {capability.multiple}x reward capability is used up</h2>
+          <p className="mt-2 max-w-lg text-sm leading-relaxed text-mist">
+            Open your next stake of at least {formatCents(stake.restake.minCents)} to keep earning. Your referrer and line position stay the same.
+          </p>
+          <a href="#stake-form" className="btn btn-primary btn-sm mt-4">
+            Open next stake
+            <ArrowRight size={14} aria-hidden="true" />
+          </a>
+        </div>
+      </section>
+    );
+  }
 
   if (!current) {
     return (
@@ -65,9 +83,9 @@ function CurrentStake({ account }) {
             <dt className="text-xs text-mist">Restake</dt>
             <dd className="mt-0.5 font-semibold">
               {stake.restake.allowed ? (
-                <Link to="/dashboard/restake" className="text-mint hover:underline">
+                <a href="#stake-form" className="text-mint hover:underline">
                   Available · up to {formatCents(stake.restake.maxCents)}
-                </Link>
+                </a>
               ) : (
                 <span className="text-mist">Opens at {capability.multiple}x cap</span>
               )}
@@ -83,30 +101,31 @@ export default function MyStake() {
   usePageTitle("Stake");
   const account = useAccount();
   const activeTier = account.upDown.tier?.id;
+  const { stake } = account;
+  // One form box: a first stake, or a restake / next stake once a stake exists.
+  const restake = !stake.canStake && Boolean(stake.active || stake.restake.required);
 
   return (
     <div className="space-y-8">
       <CurrentStake account={account} />
 
-      <section>
+      <section id="stake-form" className="scroll-mt-24">
         <DashHeading
-          kicker="Stake"
-          title={account.stake.canStake ? "Open your stake" : "Stake calculator"}
+          kicker={restake ? "Restake" : "Stake"}
+          title={restake ? (stake.restake.required ? "Open your next stake" : "Add to your stake") : stake.canStake ? "Open your stake" : "Stake calculator"}
           lede={
-            account.stake.canStake
-              ? "Pick an amount, review the fee and allocation, then confirm."
-              : "One active stake is allowed per address. Explore amounts here; to increase your position, restake once your capability is reached."
-          }
-          action={
-            account.stake.active ? (
-              <Link to="/dashboard/restake" className="btn btn-secondary btn-sm">
-                Restake options
-                <ArrowRight size={14} aria-hidden="true" />
-              </Link>
-            ) : null
+            !restake
+              ? stake.canStake
+                ? "Pick an amount, review the fee and allocation, then confirm."
+                : "One active stake is allowed per address. Explore amounts here."
+              : stake.restake.required
+                ? `Your ${account.capability.multiple}x reward capability is used up. Stake at least ${formatCents(stake.restake.minCents)} to keep earning and withdrawing.`
+                : stake.restake.allowed
+                  ? `Use your last stake amount or a higher one, up to ${formatCents(stake.restake.maxCents)}. Each restake raises your reward cap by ${account.capability.multiple}x its amount.`
+                  : "Restaking opens when your reward capability is reached. Explore amounts here in the meantime."
           }
         />
-        <StakeForm mode="stake" />
+        <StakeForm mode={restake ? "restake" : "stake"} />
       </section>
 
       <Reveal>
@@ -126,7 +145,7 @@ export default function MyStake() {
                   <span className="num font-semibold text-snow">{tier.upline}</span> <span className="text-mist">upline ·</span>{" "}
                   <span className="num font-semibold text-snow">{tier.downline}</span> <span className="text-mist">downline</span>
                 </p>
-                <p className="mt-1 text-xs text-mist">{planConfig.upDown.poolBps / 100}% of each stake funds the up/down pool</p>
+                <p className="mt-1 text-xs text-mist">{formatBps(planConfig.upDown.perRecipientBps)} of each stake to every active neighbour, up to these limits</p>
               </div>
             ))}
           </div>

@@ -2,7 +2,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
 import { Link } from "react-router";
 import { planConfig } from "../../data/planConfig";
-import { useAccount, useMutation } from "../../hooks/useAccount";
+import { overviewReadOnlyNote, useAccount, useMutation, useReadOnly } from "../../hooks/useAccount";
 import cx from "../../lib/cx";
 import { formatBps, formatCents, parseMoneyInput } from "../../lib/money";
 import { ease } from "../../lib/motion";
@@ -14,6 +14,7 @@ import TxProgress from "../dashboard/TxProgress";
 import Modal from "../ui/Modal";
 import RuleNote from "../ui/RuleNote";
 import { InlineError } from "../ui/States";
+import TxLink from "../ui/TxLink";
 import AmountField from "./AmountField";
 
 const segmentColors = {
@@ -26,19 +27,18 @@ const segmentColors = {
 
 function breakdownRows(split) {
   return [
-    { label: "Requested amount", cents: split.grossCents },
-    { label: `Withdrawal deduction (${split.labels.deduction})`, cents: split.deductionCents, negative: true },
-    { label: `Community fund (${split.labels.community} of deduction)`, cents: split.communityCents, indent: true, swatch: segmentColors.community, tone: "muted" },
+    { label: "Gross amount (counts against your capability)", cents: split.grossCents },
+    { label: `Rank pools (${split.labels.deduction})`, cents: split.rankCents, negative: true },
     ...split.rankPools.map((pool) => ({
-      label: `${pool.name} rank pool (${formatBps(pool.bps)} of deduction)`,
+      label: `${pool.name} pool (${formatBps(pool.bps)})`,
       cents: pool.cents,
       indent: true,
       swatch: segmentColors.ranks,
       tone: "muted",
     })),
-    { label: "Platform (rest of deduction)", cents: split.platformCents, indent: true, swatch: segmentColors.platform, tone: "muted" },
-    { label: "After deduction", cents: split.netCents },
-    { label: `Up/down income (${split.labels.upDown})`, cents: split.upDownCents, negative: true, swatch: segmentColors.upDown },
+    { label: `Up/down allocation (${split.labels.upDown})`, cents: split.upDownCents, negative: true, swatch: segmentColors.upDown, hint: "Shared equally across your eligible upline and downline" },
+    ...(split.communityCents ? [{ label: "Community fund", cents: split.communityCents, negative: true, swatch: segmentColors.community }] : []),
+    ...(split.residualCents ? [{ label: "Rounding added to your payout", cents: split.residualCents, tone: "muted" }] : []),
   ];
 }
 
@@ -51,7 +51,7 @@ function AllocationBar({ split }) {
     { id: "community", label: "Community fund", cents: split.communityCents },
     { id: "ranks", label: "Rank pools", cents: split.rankCents },
     { id: "platform", label: "Platform", cents: split.platformCents },
-  ];
+  ].filter((segment) => segment.cents > 0);
   const active = segments.find((segment) => segment.id === focus);
 
   return (
@@ -80,7 +80,10 @@ function AllocationBar({ split }) {
 export default function WithdrawalForm() {
   const account = useAccount();
   const available = account.balances.availableCents;
+  const readOnly = useReadOnly();
+  // The member's own blocker is still shown in overview mode; read-only only adds to it.
   const blocker = account.withdrawal.blocker;
+  const locked = Boolean(blocker) || readOnly;
   const [raw, setRaw] = useState("");
   const [open, setOpen] = useState(false);
   const mutation = useMutation(api.withdraw);
@@ -112,7 +115,7 @@ export default function WithdrawalForm() {
         noValidate
         onSubmit={(event) => {
           event.preventDefault();
-          if (!valid || blocker) return;
+          if (!valid || locked) return;
           mutation.reset();
           setOpen(true);
         }}
@@ -126,9 +129,10 @@ export default function WithdrawalForm() {
             <p className="text-xs text-warning">{formatCents(account.balances.pendingWithdrawalCents)} processing</p>
           ) : null}
         </div>
+        {readOnly ? <p className="mt-4 rounded-xl border border-electric/25 bg-electric/[0.06] px-3 py-2.5 text-sm text-snow">{overviewReadOnlyNote}</p> : null}
         {blocker ? <p className="mt-4 rounded-xl border border-warning/25 bg-warning/[0.06] px-3 py-2.5 text-sm text-warning">{blocker}</p> : null}
         {account.capability.reached ? (
-          <Link to="/dashboard/restake" className="btn btn-primary btn-sm mt-3">
+          <Link to="/dashboard/stake#stake-form" className="btn btn-primary btn-sm mt-3">
             Go to restake
           </Link>
         ) : null}
@@ -145,11 +149,15 @@ export default function WithdrawalForm() {
             presetLabel={(preset) => preset.label}
             minCents={planConfig.withdrawal.minCents}
             maxCents={Math.max(available, planConfig.withdrawal.minCents)}
-            disabled={Boolean(blocker)}
-            hint={`Minimum ${formatCents(planConfig.withdrawal.minCents)}. Reward capability and pending requests are checked by the server before every withdrawal.`}
+            disabled={locked}
+            hint={
+              account.source === "chain"
+                ? `Minimum ${formatCents(planConfig.withdrawal.minCents)}. Direct rewards are used first, then up/down. Available is limited by your remaining reward capability (${formatCents(account.capability.remainingCents)}).`
+                : `Minimum ${formatCents(planConfig.withdrawal.minCents)}. Reward capability and pending requests are checked by the server before every withdrawal.`
+            }
           />
         </div>
-        <button type="submit" className="btn btn-primary mt-6 w-full sm:w-auto" disabled={!valid || Boolean(blocker)}>
+        <button type="submit" className="btn btn-primary mt-6 w-full sm:w-auto" disabled={!valid || locked}>
           Review withdrawal
         </button>
       </form>
@@ -176,14 +184,21 @@ export default function WithdrawalForm() {
       <Modal
         open={open}
         title={mutation.status === "success" ? (txStatus === "completed" ? "Withdrawal completed" : "Withdrawal submitted") : "Confirm withdrawal"}
-        description={mutation.status === "success" ? undefined : "The server re-checks your balance, pending requests and reward capability."}
+        description={
+          mutation.status === "success"
+            ? undefined
+            : account.source === "chain"
+              ? "The contract re-checks your claimable balance and reward capability. Confirm the transaction in your wallet."
+              : "The server re-checks your balance, pending requests and reward capability."
+        }
         onClose={close}
       >
         {mutation.status === "success" ? (
           <div className="flex flex-col items-center text-center">
             <SuccessMark tone={txStatus === "completed" ? "success" : "pending"} />
             <p className="font-display-num mt-4 text-2xl font-semibold">{formatCents(mutation.result.breakdown?.memberCents ?? mutation.result.amountCents)}</p>
-            <p className="text-xs text-mist">to you · reference {mutation.result.transactionId}</p>
+            <p className="text-xs break-all text-mist">to you · reference {mutation.result.transactionId}</p>
+            <TxLink url={mutation.result.explorerUrl} className="mt-2" />
             <div className="mt-6 w-full rounded-2xl border border-line p-4 text-left">
               <TxProgress status={txStatus} steps={["Request sent", "Processing", "Paid out"]} />
             </div>

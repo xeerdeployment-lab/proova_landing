@@ -1,4 +1,4 @@
-import { ArrowDownToLine, ArrowRight, Award, CalendarClock, Coins, Gauge, RefreshCcw, Sparkles, UserPlus, Users, Wallet } from "lucide-react";
+import { ArrowDownToLine, ArrowRight, Award, CalendarClock, Coins, Gauge, Receipt, RefreshCcw, Sparkles, UserPlus, Users, Wallet } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import { Link } from "react-router";
 import EarningsChart from "../../components/charts/EarningsChart";
@@ -9,6 +9,7 @@ import Ledger from "../../components/tables/Ledger";
 import MoneyFigure from "../../components/ui/MoneyFigure";
 import ProgressBar from "../../components/ui/ProgressBar";
 import Reveal from "../../components/ui/Reveal";
+import { isRestricted } from "../../data/navigation";
 import { useAccount } from "../../hooks/useAccount";
 import { useDashboard } from "../../hooks/useDashboard";
 import { formatCents } from "../../lib/money";
@@ -21,7 +22,7 @@ function nextAction(account) {
   const { stake, daily, capability, balances, withdrawal } = account;
   if (!stake.active && !stake.pending) return { title: "Make your first stake", body: "Stake from $30 to start earning rewards.", to: "/dashboard/stake", cta: "Stake now", icon: Coins };
   if (stake.pending) return { title: "Stake awaiting confirmation", body: "We'll update this automatically once it's confirmed.", to: "/dashboard/transactions", cta: "Track status", icon: Coins };
-  if (stake.restake.required) return { title: "Restake to keep earning", body: `Your ${capability.multiple}x reward capability is reached.`, to: "/dashboard/restake", cta: "Restake", icon: RefreshCcw };
+  if (stake.restake.required) return { title: "Restake to keep earning", body: `Your ${capability.multiple}x reward capability is reached.`, to: "/dashboard/stake", cta: "Restake", icon: RefreshCcw };
   if (daily.canClaim) return { title: `Claim ${formatCents(daily.claimableCents)} daily income`, body: "Your 24-hour claim window is open.", to: "/dashboard/daily-income", cta: "Claim now", icon: CalendarClock };
   if (!withdrawal.blocker && balances.availableCents > 0) return { title: "Withdraw your balance", body: `${formatCents(balances.availableCents)} is available.`, to: "/dashboard/withdrawals", cta: "Withdraw", icon: ArrowDownToLine };
   return { title: "Next daily claim", body: daily.nextClaimAt ? null : daily.blocker, countdown: daily.nextClaimAt, to: "/dashboard/daily-income", cta: "View income", icon: CalendarClock };
@@ -29,6 +30,7 @@ function nextAction(account) {
 
 function Hero({ account }) {
   const reduce = useReducedMotion();
+  const { readOnly } = useDashboard();
   const { stake, upDown, ranks, balances, member } = account;
   const rankName = ranks.list.find((rank) => rank.id === ranks.current)?.name;
   const firstName = member.displayName.split(" ")[0];
@@ -63,8 +65,8 @@ function Hero({ account }) {
           {balances.pendingRewardsCents ? <p className="mt-1 text-xs text-warning">+{formatCents(balances.pendingRewardsCents)} pending confirmation</p> : null}
         </div>
         <div className="mt-7 flex flex-wrap gap-2 *:max-sm:grow">
-          {stake.restake.required ? (
-            <Link to="/dashboard/restake" className="btn btn-primary">
+          {readOnly ? null : stake.restake.required ? (
+            <Link to="/dashboard/stake" className="btn btn-primary">
               <RefreshCcw size={16} aria-hidden="true" />
               Restake
             </Link>
@@ -80,10 +82,12 @@ function Hero({ account }) {
               Claim daily income
             </Link>
           ) : null}
-          <Link to="/dashboard/withdrawals" className="btn btn-secondary">
-            <ArrowDownToLine size={16} aria-hidden="true" />
-            Withdraw
-          </Link>
+          {readOnly ? null : (
+            <Link to="/dashboard/withdrawals" className="btn btn-secondary">
+              <ArrowDownToLine size={16} aria-hidden="true" />
+              Withdraw
+            </Link>
+          )}
         </div>
       </div>
     </section>
@@ -91,9 +95,11 @@ function Hero({ account }) {
 }
 
 function PortfolioCard({ account }) {
-  const { refresh } = useDashboard();
+  const { refresh, readOnly } = useDashboard();
   const { stake, capability } = account;
-  const action = nextAction(account);
+  const suggested = nextAction(account);
+  // A read-only overview never points at a stake, restake or withdrawal page.
+  const action = readOnly && isRestricted(suggested.to) ? { title: "Transaction history", body: "Every stake, reward and withdrawal of this account.", to: "/dashboard/transactions", cta: "View history", icon: Receipt } : suggested;
   const ActionIcon = action.icon;
   const tone = capability.reached ? "danger" : capability.progress >= 0.85 ? "warning" : undefined;
 
@@ -171,7 +177,7 @@ export default function Overview() {
     { icon: UserPlus, label: "Direct referrals", count: referrals.total, hint: `${referrals.active} active`, to: "/dashboard/referrals", tone: "teal" },
     { icon: Users, label: "Active team", count: team.activeMembers, hint: `${team.totalMembers} members across 10 levels`, to: "/dashboard/team", tone: "mint" },
     { icon: Award, label: "Current rank", text: rankName ?? "None yet", hint: ranks.next ? `Working toward ${ranks.list.find((r) => r.id === ranks.next)?.name}` : "Rank Rewards", to: "/dashboard/ranks", tone: "warning" },
-    { icon: Gauge, label: "Remaining capability", cents: capability.remainingCents, hint: `${capability.multiple}x of ${formatCents(capability.stakeCents)}`, to: "/dashboard/restake" },
+    { icon: Gauge, label: "Remaining capability", cents: capability.remainingCents, hint: `${capability.multiple}x of ${formatCents(capability.stakeCents)}`, to: "/dashboard/stake" },
   ];
 
   return (

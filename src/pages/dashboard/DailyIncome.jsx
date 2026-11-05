@@ -11,8 +11,9 @@ import MoneyFigure from "../../components/ui/MoneyFigure";
 import Reveal from "../../components/ui/Reveal";
 import { InlineError } from "../../components/ui/States";
 import StatusBadge from "../../components/ui/StatusBadge";
+import TxLink from "../../components/ui/TxLink";
 import { planConfig, transactionCategories } from "../../data/planConfig";
-import { useAccount, useMutation } from "../../hooks/useAccount";
+import { overviewReadOnlyNote, useAccount, useMutation, useReadOnly } from "../../hooks/useAccount";
 import { useDashboard } from "../../hooks/useDashboard";
 import { formatDate } from "../../lib/dates";
 import { formatCents } from "../../lib/money";
@@ -27,7 +28,10 @@ export default function DailyIncome() {
   const { daily } = account;
   const [open, setOpen] = useState(false);
   const mutation = useMutation(api.claimDailyIncome);
+  const readOnly = useReadOnly();
   const levelStatus = (row) => (row.eligible === 0 ? "waiting" : daily.canClaim ? "open" : "pending");
+  // Claimed within the current interval: the next claim time is set and still in the future.
+  const claimed = Boolean(daily.nextClaimAt) && !daily.windowOpen;
 
   const close = () => {
     if (mutation.submitting) return;
@@ -36,7 +40,10 @@ export default function DailyIncome() {
 
   const confirm = async () => {
     const result = await mutation.submit();
-    if (result) pushToast({ title: "Daily income claimed", body: `${formatCents(result.amountCents)} was added to your balance.`, tone: "success" });
+    if (result) {
+      const destination = account.source === "chain" ? "paid to your wallet" : "added to your balance";
+      pushToast({ title: "Daily income claimed", body: `${formatCents(result.amountCents)} was ${destination}.`, tone: "success" });
+    }
   };
 
   return (
@@ -48,12 +55,12 @@ export default function DailyIncome() {
             <p className="kicker text-mint/80" id="claim-title">
               Today&apos;s claimable income
             </p>
-            <StatusBadge status={daily.canClaim ? "open" : "waiting"} label={daily.canClaim ? "Ready" : "Not available"} />
+            <StatusBadge status={daily.canClaim ? "open" : claimed ? "completed" : "waiting"} label={daily.canClaim ? "Ready" : claimed ? "Claimed" : "Not available"} />
           </div>
           <MoneyFigure cents={daily.canClaim ? daily.claimableCents : 0} className="font-display-num mt-3 block text-5xl font-semibold" />
           <p className="mt-2 text-sm text-mist">
             {formatCents(daily.totalCents)} per day from {daily.rows.reduce((sum, row) => sum + row.eligible, 0)} eligible active users
-            {daily.claimableCents < daily.totalCents && daily.canClaim ? ` · clipped to remaining capability` : ""}
+            {daily.pendingDays > 1 && daily.canClaim ? ` · ${daily.pendingDays} days pending` : ""}
           </p>
 
           {daily.nextClaimAt && !daily.windowOpen ? (
@@ -64,21 +71,35 @@ export default function DailyIncome() {
             </p>
           ) : null}
           {daily.blocker && daily.windowOpen ? <p className="mt-5 text-sm text-warning">{daily.blocker}</p> : null}
+          {readOnly ? <p className="mt-5 text-sm text-mist">{overviewReadOnlyNote}</p> : null}
 
           <button
             type="button"
             className="btn btn-primary mt-6 w-full sm:w-auto"
-            disabled={!daily.canClaim}
+            disabled={!daily.canClaim || readOnly}
             onClick={() => {
               mutation.reset();
               setOpen(true);
             }}
           >
-            <Gift size={16} aria-hidden="true" />
-            Claim daily income
+            {claimed ? (
+              <>
+                <CalendarClock size={16} aria-hidden="true" />
+                Claimed · next in <Countdown to={daily.nextClaimAt} />
+              </>
+            ) : (
+              <>
+                <Gift size={16} aria-hidden="true" />
+                Claim daily income
+              </>
+            )}
           </button>
           <p className="mt-3 text-xs text-mist">
-            One claim per {planConfig.dailyIncome.claimIntervalHours} hours, timed by the server. Last claim: {daily.lastClaimAt ? formatDate(daily.lastClaimAt, true) : "never"}.
+            One claim per {planConfig.dailyIncome.claimIntervalHours} hours, timed by the {account.source === "chain" ? "contract" : "server"}. Last claim:{" "}
+            {daily.lastClaimAt ? formatDate(daily.lastClaimAt, true) : "never"}.
+            {daily.poolCents != null
+              ? ` Paid in full from the contract's unreserved USDT (${formatCents(daily.poolCents)} available), and counted against your reward capability. Unclaimed days add up and are paid together on your next claim.`
+              : ""}
           </p>
         </div>
       </section>
@@ -130,8 +151,12 @@ export default function DailyIncome() {
           <div className="flex flex-col items-center text-center">
             <SuccessMark />
             <p className="font-display-num mt-4 text-3xl font-semibold text-mint">+{formatCents(mutation.result.amountCents)}</p>
-            <p className="num mt-1 text-xs text-mist">Reference {mutation.result.transactionId}</p>
-            <p className="mt-4 text-sm text-mist">Next claim opens {formatDate(mutation.result.nextClaimAt, true)}.</p>
+            <p className="num mt-1 text-xs break-all text-mist">Reference {mutation.result.transactionId}</p>
+            <TxLink url={mutation.result.explorerUrl} className="mt-2" />
+            <p className="mt-4 text-sm text-mist">
+              Next claim in <Countdown to={mutation.result.nextClaimAt} className="font-semibold text-snow" />
+            </p>
+            <p className="mt-1 text-xs text-mist">{formatDate(mutation.result.nextClaimAt, true)}</p>
             <button type="button" className="btn btn-primary mt-6 w-full" onClick={close}>
               Done
             </button>
@@ -142,8 +167,10 @@ export default function DailyIncome() {
               rows={daily.rows.filter((row) => row.dailyCents > 0).map((row) => ({ label: `Level ${row.level} · ${row.eligible} × ${formatCents(row.rateCents)}`, cents: row.dailyCents }))}
               total={{ label: "You'll receive", cents: daily.claimableCents }}
             />
-            {daily.claimableCents < daily.totalCents ? (
-              <p className="text-xs text-warning">Only {formatCents(daily.claimableCents)} fits inside your remaining reward capability.</p>
+            {daily.pendingDays > 1 ? (
+              <p className="text-xs text-mist">
+                Includes {daily.pendingDays} unclaimed days at {formatCents(daily.totalCents)} per day.
+              </p>
             ) : null}
             <InlineError error={mutation.error} />
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

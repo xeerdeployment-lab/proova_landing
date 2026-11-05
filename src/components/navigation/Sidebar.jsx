@@ -1,9 +1,11 @@
-import { FastForward, PanelLeftClose, PanelLeftOpen, RotateCcw, X } from "lucide-react";
+import { FastForward, LogOut, PanelLeftClose, PanelLeftOpen, RotateCcw, X } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useState } from "react";
 import { NavLink } from "react-router";
-import { dashboardGroups, dashboardNav } from "../../data/navigation";
+import { adminNav, dashboardGroups, dashboardNav } from "../../data/navigation";
 import { useDashboard } from "../../hooks/useDashboard";
+import { useLogout } from "../../hooks/useLogout";
+import { useWalletAuth } from "../../hooks/useWalletAuth";
 import cx from "../../lib/cx";
 import { initialsOf } from "../../lib/format";
 import { ease } from "../../lib/motion";
@@ -11,18 +13,21 @@ import { demoTools } from "../../services/api";
 import Logo from "../Logo";
 
 function NavItems({ collapsed, onNavigate }) {
-  const { account } = useDashboard();
+  const { account, isAdmin, overviewAs, readOnly } = useDashboard();
   const badges = {
     "/dashboard/daily-income": account?.daily.canClaim ? "Claim" : null,
-    "/dashboard/restake": account?.stake.restake.required ? "Due" : null,
+    "/dashboard/stake": account?.stake.restake.required ? "Due" : null,
+    [adminNav.to]: overviewAs ? "Viewing" : null,
   };
+  const items = isAdmin ? [...dashboardNav, adminNav] : dashboardNav;
+  const groups = isAdmin ? [...dashboardGroups, adminNav.group] : dashboardGroups;
 
-  return dashboardGroups.map((group) => (
+  return groups.map((group) => (
     <div key={group} className="mt-6 first:mt-2">
       <p className={cx("px-3 text-[0.625rem] font-semibold tracking-[0.18em] text-mist/70 uppercase", collapsed && "sr-only")}>{group}</p>
       <div className="mt-2 space-y-0.5">
-        {dashboardNav
-          .filter((item) => item.group === group && !item.hidden)
+        {items
+          .filter((item) => item.group === group && !item.hidden && !(readOnly && item.restricted))
           .map((item) => {
             const Icon = item.icon;
             const badge = badges[item.to];
@@ -112,19 +117,56 @@ function DemoTools({ collapsed }) {
   );
 }
 
-function ProfileFooter({ collapsed }) {
-  const { account } = useDashboard();
+function ProfileFooter({ collapsed, onNavigate }) {
+  const { account, readOnly, exitOverview } = useDashboard();
+  const auth = useWalletAuth();
+  const { logout, loggingOut } = useLogout();
   const name = account?.member.displayName ?? "Member";
+  const walletConnected = auth.authenticated || Boolean(auth.address);
   return (
-    <NavLink to="/dashboard/profile" className={cx("flex items-center gap-3 border-t border-line px-4 py-4 hover:bg-white/[0.03]", collapsed && "justify-center px-2")}>
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-accent/30 to-teal/20 text-xs font-semibold text-mint ring-1 ring-accent/30">
-        {initialsOf(name)}
-      </span>
-      <span className={cx("min-w-0", collapsed && "sr-only")}>
-        <span className="block truncate text-sm font-medium text-snow">{name}</span>
-        <span className="block truncate text-xs text-mist">{account?.member.id ?? "Not signed in"}</span>
-      </span>
-    </NavLink>
+    <div className={cx("flex items-center gap-2 border-t border-line px-3 py-3", collapsed && "flex-col px-2")}>
+      <NavLink
+        to="/dashboard/profile"
+        onClick={onNavigate}
+        className={cx("flex min-w-0 flex-1 items-center gap-3 rounded-xl px-1 py-1 hover:bg-white/[0.03]", collapsed && "justify-center")}
+      >
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-accent/30 to-teal/20 text-xs font-semibold text-mint ring-1 ring-accent/30">
+          {initialsOf(name)}
+        </span>
+        <span className={cx("min-w-0", collapsed && "sr-only")}>
+          <span className="block truncate text-sm font-medium text-snow">{name}</span>
+          <span className="block truncate text-xs text-mist">{account?.member.id ?? "Not signed in"}</span>
+        </span>
+      </NavLink>
+      {readOnly ? (
+        <button
+          type="button"
+          className="icon-btn h-9 w-9 shrink-0 text-mist hover:text-danger"
+          onClick={() => {
+            onNavigate?.();
+            exitOverview();
+          }}
+          aria-label="Exit overview"
+          title="Exit overview"
+        >
+          <LogOut size={16} />
+        </button>
+      ) : walletConnected ? (
+        <button
+          type="button"
+          className="icon-btn h-9 w-9 shrink-0 text-mist hover:text-danger"
+          onClick={() => {
+            onNavigate?.();
+            logout();
+          }}
+          disabled={loggingOut}
+          aria-label="Log out and disconnect wallet"
+          title="Log out and disconnect wallet"
+        >
+          <LogOut size={16} />
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -148,7 +190,7 @@ export function SidebarPanel({ collapsed = false, onNavigate, onToggle, showClos
         <NavItems collapsed={collapsed} onNavigate={onNavigate} />
       </nav>
       <DemoTools collapsed={collapsed} />
-      <ProfileFooter collapsed={collapsed} />
+      <ProfileFooter collapsed={collapsed} onNavigate={onNavigate} />
     </div>
   );
 }

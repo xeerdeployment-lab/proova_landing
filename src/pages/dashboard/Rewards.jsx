@@ -7,9 +7,9 @@ import UpDownMap from "../../components/dashboard/UpDownMap";
 import Ledger from "../../components/tables/Ledger";
 import Reveal from "../../components/ui/Reveal";
 import RuleNote from "../../components/ui/RuleNote";
-import { planConfig, rewardCategories } from "../../data/planConfig";
+import { categoryLabel, planConfig, rewardCategories } from "../../data/planConfig";
 import { useAccount } from "../../hooks/useAccount";
-import { formatCents } from "../../lib/money";
+import { formatBps, formatCents } from "../../lib/money";
 import usePageTitle from "../../lib/usePageTitle";
 
 export default function Rewards() {
@@ -22,7 +22,7 @@ export default function Rewards() {
     <div className="space-y-8">
       <section className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4" aria-label="Reward totals">
         <MetricCard index={0} icon={Sparkles} label="Total earned" cents={balances.totalEarnedCents} hint="Completed rewards" tone="mint" />
-        <MetricCard index={1} icon={Clock} label="Pending" cents={balances.pendingRewardsCents} hint="Awaiting confirmation" tone="warning" />
+        <MetricCard index={1} icon={Clock} label="Pending" cents={balances.pendingRewardsCents} hint={account.source === "chain" ? "Unclaimed rank rewards" : "Awaiting confirmation"} tone="warning" />
         <MetricCard index={2} icon={UserPlus} label="Direct rewards" cents={referrals.completedRewardsCents} hint={`${planConfig.directReward.rateBps / 100}% of each referred stake`} to="/dashboard/referrals" />
         <MetricCard index={3} icon={CalendarClock} label="Daily income claimed" cents={daily.claimedTotalCents} hint="Across 10 levels" to="/dashboard/daily-income" tone="teal" />
       </section>
@@ -36,7 +36,7 @@ export default function Rewards() {
             </h2>
             <RewardMix ledger={account.ledger} />
             <p className="mt-6 text-xs leading-relaxed text-mist">
-              Counted toward your capability: {planConfig.capability.countedCategories.map((id) => rewardCategories.find((item) => item.id === id)?.label).join(", ")}.
+              Counted toward your capability: {planConfig.capability.countedCategories.map((id) => categoryLabel(id)).join(", ")}.
             </p>
           </section>
         </Reveal>
@@ -63,9 +63,9 @@ export default function Rewards() {
             <div className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div className="dash-card p-4">
-                  <p className="text-xs text-mist">Allocation pool</p>
+                  <p className="text-xs text-mist">Most your stake pays out</p>
                   <p className="font-display-num mt-1 text-xl font-semibold">{formatCents(upDown.poolCents)}</p>
-                  <p className="mt-1 text-xs text-mist">{planConfig.upDown.poolBps / 100}% of your stake, shared across positions</p>
+                  <p className="mt-1 text-xs text-mist">{formatBps(planConfig.upDown.perRecipientBps)} of your stake to each active neighbour</p>
                 </div>
                 <div className="dash-card border-accent/25 p-4">
                   <p className="text-xs text-mist">You received</p>
@@ -73,9 +73,11 @@ export default function Rewards() {
                   <p className="mt-1 text-xs text-mist">Your settled individual payouts</p>
                 </div>
               </div>
-              <RuleNote title="Pool versus your payout">
-                The 40% figure is the pool a stake funds, not what one person receives. How the pool is divided between positions — including open positions,
-                ineligible members, rounding and unused allocation — is applied by the backend. Only settled payouts below are yours.
+              <RuleNote title="How up/down rewards are paid">
+                Upline and downline are your nearest neighbours on the global line, in the order wallets first staked — not your referral tree. Each stake pays a
+                fixed {formatBps(planConfig.upDown.perRecipientBps)} of its amount to every active neighbour up to its tier&apos;s limit on each side, and every
+                withdrawal shares 45% of its amount equally across the withdrawer&apos;s eligible neighbours. These rewards are withdrawn through the withdrawal
+                split.
               </RuleNote>
               <div className="dash-card overflow-hidden">
                 <p className="kicker border-b border-line px-5 py-3">Individual payouts</p>

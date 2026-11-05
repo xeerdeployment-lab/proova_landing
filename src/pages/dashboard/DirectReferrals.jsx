@@ -95,8 +95,9 @@ export default function DirectReferrals() {
           <div className="dash-card p-5 text-sm leading-relaxed text-mist sm:p-6">
             <p className="font-medium text-snow">How direct rewards work</p>
             <p className="mt-1">
-              You earn {planConfig.directReward.rateBps / 100}% of each direct referral&apos;s confirmed stake amount. Each referred stake pays once — the server keys the
-              reward to the source stake, so it can&apos;t be paid twice. Rewards count toward your reward capability.
+              You earn {planConfig.directReward.rateBps / 100}% of each stake and restake your direct referrals make (10% of the 90% net allocation). Each one is
+              credited once, in the same transaction as the stake, to your claimable balance. You receive it by withdrawing, which pays 45% to you and shares the
+              rest with up/down and rank pools; the gross amount counts toward your reward capability.
             </p>
           </div>
         </div>
