@@ -1,11 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, dataSource } from "../services/api";
+import { useNavigate } from "react-router";
+import { useWalletAuth } from "../hooks/useWalletAuth";
+import { endViewOnly, readViewOnly, startViewOnly } from "../lib/overview";
+import { adminApi, api, dataSource, overviewSupported } from "../services/api";
 import { DashboardContext } from "./dashboard-context";
 
 const sidebarKey = "axora.dash.sidebar";
 const prefsKey = "axora.dash.prefs";
 const readsKey = "axora.dash.reads";
 const pendingPollMs = 2_500;
+// On-chain balances change when other members act, so the dashboard re-reads the contract periodically.
+const chainPollMs = 30_000;
+
+function loadStatus(error) {
+  if (error.code === "offline") return "offline";
+  if (error.code === "wallet_disconnected" || error.code === "no_wallet") return "disconnected";
+  return "error";
+}
 
 const defaultPrefs = {
   rewards: true,
@@ -31,6 +42,8 @@ function writeJson(key, value) {
   }
 }
 
+const sameAddress = (a, b) => Boolean(a && b) && a.toLowerCase() === b.toLowerCase();
+
 /** True while the server still has something to settle, so the dashboard keeps checking. */
 function hasPendingWork(account) {
   if (!account) return false;
@@ -44,35 +57,99 @@ export function DashboardProvider({ children }) {
   const [readIds, setReadIds] = useState(() => new Set(readJson(readsKey, [])));
   const [prefs, setPrefs] = useState(() => ({ ...defaultPrefs, ...readJson(prefsKey, {}) }));
   const [toasts, setToasts] = useState([]);
-  const [load, setLoad] = useState({ status: dataSource === "offline" ? "offline" : "loading", account: null, error: null });
+  const [stored, setLoad] = useState({ status: dataSource === "offline" ? "offline" : "loading", account: null, error: null });
   const skew = useRef(0);
 
-  const applyAccount = useCallback((account) => {
-    if (!account) return;
-    skew.current = new Date(account.serverTime).getTime() - Date.now();
-    setLoad({ status: "ready", account, error: null });
-  }, []);
+  // On-chain, the dashboard is gated on a wallet sign-in. `signedInAs` is the only wallet whose data
+  // may be shown: with nobody signed in the dashboard is locked, and a loaded account that belongs
+  // to another wallet (after an account switch) is never displayed — the view shows loading until
+  // the signed-in wallet's own account arrives.
+  const auth = useWalletAuth();
+  const gated = dataSource === "chain";
+  const signedInAs = gated ? (auth.authenticated ? auth.session.address : null) : "any";
+
+  // Read-only overview (opened from /overview): any member's account, with no wallet signature. It
+  // takes precedence over a signed-in wallet and keeps every money-moving action off.
+  const navigate = useNavigate();
+  const [overviewAs, setOverviewAs] = useState(readViewOnly);
+  const viewing = overviewSupported && overviewAs ? overviewAs : null;
+  const target = viewing ?? signedInAs;
+
+  // Admin wallets (contract owner or VITE_ADMIN_WALLETS) also get the member directory. `adminCheck`
+  // is tied to the wallet it was made for, so switching wallets re-checks.
+  const [adminCheck, setAdminCheck] = useState({ address: null, isAdmin: false });
+  const isAdmin = gated && signedInAs != null && adminCheck.address === signedInAs && adminCheck.isAdmin;
+
+  useEffect(() => {
+    if (!overviewSupported || !signedInAs) return undefined;
+    let live = true;
+    const settle = (value) => live && setAdminCheck({ address: signedInAs, isAdmin: value });
+    adminApi.isAdmin(signedInAs).then(settle, () => settle(false));
+    return () => {
+      live = false;
+    };
+  }, [signedInAs]);
+
+  const allowed = useRef(target);
+  const viewingRef = useRef(viewing);
+  const foreign = Boolean(gated && stored.account && !sameAddress(stored.account.member.walletAddress, target));
+  const load = useMemo(() => {
+    if (gated && !target) return { status: "locked", account: null, error: null };
+    if (foreign) return { status: "loading", account: null, error: null };
+    return stored;
+  }, [gated, target, foreign, stored]);
+
+  const applyAccount = useCallback(
+    (account) => {
+      if (!account) return;
+      if (gated && !sameAddress(account.member?.walletAddress, allowed.current)) return;
+      skew.current = new Date(account.serverTime).getTime() - Date.now();
+      setLoad({ status: "ready", account, error: null });
+    },
+    [gated],
+  );
 
   const refresh = useCallback(() => {
-    if (dataSource === "offline") return Promise.resolve();
-    return api.getAccount().then(applyAccount, (error) => {
-      // A failed background refresh keeps the last good account on screen.
-      setLoad((current) => (current.account ? current : { status: error.code === "offline" ? "offline" : "error", account: null, error }));
+    if (dataSource === "offline" || (gated && !allowed.current)) return Promise.resolve();
+    const request = viewingRef.current ? adminApi.getAccountOf(viewingRef.current) : api.getAccount();
+    return request.then(applyAccount, (error) => {
+      // A failed background refresh keeps the last good account (of this wallet) on screen.
+      setLoad((current) => {
+        const ours = current.account && (!gated || sameAddress(current.account.member.walletAddress, allowed.current));
+        return ours ? current : { status: loadStatus(error), account: null, error };
+      });
     });
-  }, [applyAccount]);
+  }, [applyAccount, gated]);
 
+  // Signing in, signing in as another wallet, or opening / leaving an overview loads that account.
   useEffect(() => {
+    allowed.current = target;
+    viewingRef.current = viewing;
+    if (dataSource === "offline" || (gated && !target)) return;
     refresh();
-  }, [refresh]);
+  }, [gated, target, viewing, refresh]);
+
+  const startOverview = useCallback((address) => {
+    startViewOnly(address);
+    setOverviewAs(address);
+  }, []);
+
+  // Back to the lookup page, like logging out of the overview session.
+  const exitOverview = useCallback(() => {
+    endViewOnly();
+    setOverviewAs(null);
+    navigate("/overview", { replace: true });
+  }, [navigate]);
 
   const pending = hasPendingWork(load.account);
+  const pollMs = pending ? pendingPollMs : dataSource === "chain" && load.status === "ready" ? chainPollMs : null;
   // Poll only while the tab is visible; a returning tab refreshes at once so it never shows a stale balance.
   useEffect(() => {
-    if (!pending) return undefined;
+    if (!pollMs) return undefined;
     let id = 0;
     const start = () => {
       window.clearInterval(id);
-      id = document.hidden ? 0 : window.setInterval(refresh, pendingPollMs);
+      id = document.hidden ? 0 : window.setInterval(refresh, pollMs);
     };
     const onVisibility = () => {
       if (!document.hidden) refresh();
@@ -84,7 +161,7 @@ export function DashboardProvider({ children }) {
       window.clearInterval(id);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [pending, refresh]);
+  }, [pollMs, refresh]);
 
   const retry = useCallback(() => {
     setLoad({ status: "loading", account: null, error: null });
@@ -154,6 +231,11 @@ export function DashboardProvider({ children }) {
       retry,
       applyAccount,
       serverNow,
+      isAdmin,
+      overviewAs: viewing,
+      readOnly: Boolean(viewing),
+      startOverview,
+      exitOverview,
       collapsed,
       toggleCollapsed,
       mobileOpen,
@@ -176,6 +258,10 @@ export function DashboardProvider({ children }) {
       retry,
       applyAccount,
       serverNow,
+      isAdmin,
+      viewing,
+      startOverview,
+      exitOverview,
       collapsed,
       toggleCollapsed,
       mobileOpen,

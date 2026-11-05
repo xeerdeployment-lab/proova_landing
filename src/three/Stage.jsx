@@ -286,28 +286,29 @@ function hexagon(target, radius) {
   return target;
 }
 
-/** The "P" monogram: a stem and a bowl with a counter cut out, centred on the origin. */
+/** The "A" monogram: two legs meeting in a flat apex, a crossbar, and a triangular counter. */
 function monogram() {
   const shape = new Shape();
-  shape.moveTo(-0.36, -0.58);
-  shape.lineTo(-0.36, 0.58);
-  shape.lineTo(0.06, 0.58);
-  shape.absarc(0.06, 0.25, 0.33, Math.PI / 2, -Math.PI / 2, true);
-  shape.lineTo(-0.16, -0.08);
-  shape.lineTo(-0.16, -0.58);
+  shape.moveTo(-0.52, -0.58);
+  shape.lineTo(-0.12, 0.58);
+  shape.lineTo(0.12, 0.58);
+  shape.lineTo(0.52, -0.58);
+  shape.lineTo(0.3, -0.58);
+  shape.lineTo(0.2, -0.28);
+  shape.lineTo(-0.2, -0.28);
+  shape.lineTo(-0.3, -0.58);
   shape.closePath();
   const counter = new Path();
-  counter.moveTo(-0.16, 0.4);
-  counter.lineTo(0.06, 0.4);
-  counter.absarc(0.06, 0.25, 0.15, Math.PI / 2, -Math.PI / 2, true);
-  counter.lineTo(-0.16, 0.1);
+  counter.moveTo(-0.13, -0.08);
+  counter.lineTo(0, 0.32);
+  counter.lineTo(0.13, -0.08);
   counter.closePath();
   shape.holes.push(counter);
   return shape;
 }
 
 /**
- * Original Axora emblem at the heart of the core: a metallic hexagon frame and "P" monogram
+ * Original Axora emblem at the heart of the core: a metallic hexagon frame and "A" monogram
  * with lime holographic edges. It sways on its own and leans toward the pointer in the hero.
  */
 function Emblem({ live }) {
@@ -360,7 +361,7 @@ function Emblem({ live }) {
         <mesh geometry={parts.letter} material={parts.letterMaterial} />
         <lineSegments geometry={parts.letterEdges} material={parts.edgeMaterial} />
       </group>
-      <mesh geometry={parts.accent} material={parts.accentMaterial} position={[0.34, -0.48, 0.04]} />
+      <mesh geometry={parts.accent} material={parts.accentMaterial} position={[0.52, -0.2, 0.04]} />
     </group>
   );
 }

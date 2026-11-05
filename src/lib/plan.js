@@ -56,15 +56,28 @@ export function upDownTierFor(cents) {
   return planConfig.upDown.tiers.find((tier) => cents >= tier.minCents && cents <= tier.maxCents) ?? null;
 }
 
-/** Size of the pool a stake funds. This is not what any one person receives. */
+/** Integer division that rounds down, matching Solidity. */
+const floorBps = (cents, bps) => Math.floor((cents * bps) / 10_000);
+
+/** Fixed amount one eligible upline or downline wallet receives from a stake. */
+export function upDownPerRecipientCents(stakeCents) {
+  return floorBps(stakeCents ?? 0, planConfig.upDown.perRecipientBps);
+}
+
+/**
+ * Most a stake can pay out across both sides: per-recipient amount × every position of its tier.
+ * Fewer active neighbours means less is paid; this is a ceiling, not what any one person receives.
+ */
 export function upDownPoolCents(stakeCents) {
-  return percentOf(stakeCents, planConfig.upDown.poolBps);
+  const tier = upDownTierFor(stakeCents);
+  if (!tier) return 0;
+  return upDownPerRecipientCents(stakeCents) * (tier.upline + tier.downline);
 }
 
 /* ───────── Direct reward ───────── */
 
 export function directRewardCents(sourceStakeCents) {
-  return percentOf(sourceStakeCents, planConfig.directReward.rateBps);
+  return floorBps(sourceStakeCents, planConfig.directReward.rateBps);
 }
 
 /* ───────── Daily income ───────── */
@@ -95,40 +108,36 @@ export function claimWindow(lastClaimAt, now) {
 /* ───────── Withdrawal ───────── */
 
 /**
- * The one withdrawal split. Every line is derived from `grossCents` in integer cents and the
- * lines must add back to it exactly; a configuration that would over-allocate throws.
+ * The one withdrawal split, mirroring `ProovaMath.splitWithdrawal`: every share is floored from the
+ * gross amount and the rounding dust is added to the member's payout, so the lines always add back
+ * to `grossCents` exactly. The rank pools are the deduction; nothing else is taken.
  */
 export function withdrawalBreakdown(grossCents) {
   const rules = planConfig.withdrawal;
-  if (rules.memberShareBps + rules.upDownShareBps !== 10_000) {
-    throw new Error("Withdrawal member and up/down shares must total 100%.");
-  }
-  const deductionCents = percentOf(grossCents, rules.deductionBps);
-  const netCents = grossCents - deductionCents;
-  const memberCents = percentOf(netCents, rules.memberShareBps);
-  const upDownCents = netCents - memberCents;
-  const communityCents = percentOf(deductionCents, rules.deductionSplit.communityFundBps);
+  const rawMemberCents = floorBps(grossCents, rules.memberShareBps);
+  const upDownCents = floorBps(grossCents, rules.upDownShareBps);
+  const communityCents = floorBps(grossCents, rules.deductionSplit.communityFundBps);
   const rankPools = planConfig.ranks.map((rank) => {
     const bps = rules.deductionSplit.rankPoolBps[rank.id] ?? 0;
-    return { id: rank.id, name: rank.name, bps, cents: percentOf(deductionCents, bps) };
+    return { id: rank.id, name: rank.name, bps, cents: floorBps(grossCents, bps) };
   });
   const rankCents = sum(rankPools.map((pool) => pool.cents));
-  const platformCents = deductionCents - communityCents - rankCents;
-  if (platformCents < 0) throw new Error("Deduction allocations exceed the deduction.");
-
-  const allocated = memberCents + upDownCents + communityCents + rankCents + platformCents;
-  if (allocated !== grossCents) throw new Error("Withdrawal allocations do not reconcile.");
+  const residualCents = grossCents - rawMemberCents - upDownCents - communityCents - rankCents;
+  if (residualCents < 0) throw new Error("Withdrawal allocations exceed the requested amount.");
+  const memberCents = rawMemberCents + residualCents;
+  const deductionCents = rankCents + communityCents;
 
   return {
     grossCents,
     deductionCents,
-    netCents,
+    netCents: grossCents - deductionCents,
     memberCents,
     upDownCents,
     communityCents,
     rankPools,
     rankCents,
-    platformCents,
+    platformCents: 0,
+    residualCents,
     labels: {
       deduction: formatBps(rules.deductionBps),
       member: formatBps(rules.memberShareBps),

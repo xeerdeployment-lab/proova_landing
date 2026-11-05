@@ -79,15 +79,17 @@ export default function CapabilityCard({ account, className = "" }) {
         )}
       </div>
 
-      {stake.active ? (
+      {stake.active || stake.restake.required ? (
         stake.restake.required ? (
-          <Link to="/dashboard/restake" className="btn btn-primary mt-5 w-full">
+          <Link to="/dashboard/stake#stake-form" className="btn btn-primary mt-5 w-full">
             <RefreshCcw size={16} aria-hidden="true" />
-            Restake required
+            {account.source === "chain" ? "New stake required" : "Restake required"}
           </Link>
         ) : (
           <p className="mt-4 text-xs leading-relaxed text-mist">
-            When the cap is reached, a restake of at least {formatCents(stake.restake.minCents)} is required to keep earning.
+            {account.source === "chain"
+              ? `When the cap is used up your stake closes; a new stake of at least ${formatCents(stake.restake.minCents)} keeps you earning.`
+              : `When the cap is reached, a restake of at least ${formatCents(stake.restake.minCents)} is required to keep earning.`}
           </p>
         )
       ) : null}

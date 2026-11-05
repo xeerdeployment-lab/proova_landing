@@ -6,7 +6,7 @@ import Logo from "./Logo";
 const socials = ["LinkedIn", "Instagram", "X", "YouTube"];
 const year = new Date().getFullYear();
 const platformLinks = dashboardNav.filter((item) =>
-  ["/dashboard", "/dashboard/network", "/dashboard/transactions", "/dashboard/withdrawals", "/dashboard/help"].includes(item.to),
+  ["/dashboard", "/dashboard/network", "/dashboard/transactions", "/dashboard/withdrawals"].includes(item.to),
 );
 
 export default function Footer() {

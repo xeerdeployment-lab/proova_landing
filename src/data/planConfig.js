@@ -5,11 +5,11 @@
  * This file and `lib/plan.js` are the single calculation source. They have no browser dependencies,
  * so a backend can import them unchanged and stay the authority for every settled figure.
  *
- * Where the written plan is ambiguous, the basis chosen here is explicit and `confirmed: false`
- * marks it for sign-off. Change the basis here, never inline in a component.
+ * Every rate mirrors the deployed ProovaStaking contract (`ProovaMath`). The contract is the
+ * authority; these values only drive previews. Change them only when the contract changes.
  */
 export const planConfig = {
-  version: "2026.10",
+  version: "2026.10-contract",
 
   stake: {
     minCents: 3_000,
@@ -22,25 +22,27 @@ export const planConfig = {
   },
 
   directReward: {
-    rateBps: 1_000,
-    // "gross" = the referral's confirmed stake amount before the platform fee.
+    // 10% of the 90% net allocation = 9% of the gross stake (ProovaMath.directReward).
+    rateBps: 900,
     basis: "gross",
-    // One payout per referred stake event; the backend keys rewards on the source stake id.
+    // Credited as a gross claimable balance; it is paid out through the withdrawal split.
     oncePerSourceStake: true,
   },
 
   upDown: {
-    poolBps: 4_000,
+    // Fixed amount per eligible recipient: 0.5% of net = 0.45% of gross (ProovaMath.upDownPerRecipient).
+    perRecipientBps: 45,
     basis: "gross",
+    // Recipients are neighbours on the global join-order line, not the referral tree. Each side
+    // walks at most `maxScan` positions and pays only wallets with an active stake.
+    maxScan: 40,
     tiers: [
       { id: "tier-1", name: "Tier 1", minCents: 3_000, maxCents: 5_900, upline: 20, downline: 20 },
       { id: "tier-2", name: "Tier 2", minCents: 6_000, maxCents: 11_900, upline: 30, downline: 30 },
       { id: "tier-3", name: "Tier 3", minCents: 12_000, maxCents: 120_000, upline: 40, downline: 40 },
     ],
-    // How the pool is divided between positions is owned by the backend. The interface never
-    // assumes an equal split; individual amounts come only from settled ledger records.
-    splitRule: "backend",
-    confirmed: false,
+    splitRule: "contract",
+    confirmed: true,
   },
 
   dailyIncome: {
@@ -68,33 +70,35 @@ export const planConfig = {
 
   withdrawal: {
     minCents: 100,
+    // ProovaMath.splitWithdrawal, all of the gross amount: 45% you, 45% up/down, 4/3/3% rank pools.
+    // The rank pools (10% in total) are the deduction; there is no other fee and no community fund.
     deductionBps: 1_000,
-    // Applied to the amount left after the deduction. Member + up/down must total 10,000 bps.
-    memberShareBps: 5_000,
-    upDownShareBps: 5_000,
-    // Carved out of the deduction (not the gross), so nothing is double-counted. Whatever the
-    // deduction lines do not allocate stays with the platform.
+    memberShareBps: 4_500,
+    upDownShareBps: 4_500,
     deductionSplit: {
-      communityFundBps: 1_000,
+      communityFundBps: 0,
       rankPoolBps: { initiator: 400, explorer: 300, builder: 300 },
     },
     blockWhilePending: true,
     blockWhenCapabilityReached: true,
-    confirmed: false,
+    confirmed: true,
     basisNote:
-      "Provisional basis: the 10% deduction is taken from the requested amount first; the rest is split 50/50 between you and up/down income. The community fund (10%) and rank pools (4%, 3%, 3%) are portions of the deduction, and the platform keeps the remainder of the deduction. Every line adds back to the requested amount.",
+      "Set by the staking contract: of the gross amount, 45% is paid to you, 45% is shared equally across eligible upline and downline wallets, and 4%, 3% and 3% fund the Initiator, Explorer and Builder pools. Rounding dust is added to your payout. There is no further fee. The full gross amount counts against your reward capability.",
   },
 
   capability: {
     baseMultiple: 3,
-    // "applicable stake" = the stake of the current cycle. Rewards are counted from that stake's start.
+    // Cap = total gross of the current stake cycle (stake + restakes) × multiplier.
     basis: "current-stake",
     enhanced: [
       { directs: 15, withinDays: 10, multiple: 5 },
       { directs: 10, withinDays: 10, multiple: 4 },
     ],
-    countedCategories: ["direct_reward", "updown_reward", "daily_income", "rank_reward"],
-    restakeRequiredAtCap: true,
+    // What the contract counts against the cap: gross withdrawals, daily claims and rank claims.
+    countedCategories: ["withdrawal", "daily_income", "rank_reward"],
+    // The contract allows restaking at any time while a stake is active; once the cap is consumed
+    // the stake closes and a new stake (at least the last amount) is required.
+    restakeRequiredAtCap: false,
   },
 };
 

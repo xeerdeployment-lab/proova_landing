@@ -1,6 +1,7 @@
 import { ArrowUpFromLine, Layers, UserCheck, Users } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
 import DashHeading from "../../components/dashboard/DashHeading";
+import LineTree from "../../components/dashboard/LineTree";
 import MetricCard from "../../components/dashboard/MetricCard";
 import TeamGraph from "../../components/network/TeamGraph";
 import Reveal from "../../components/ui/Reveal";
@@ -84,6 +85,19 @@ export default function MyTeam() {
           </section>
         </Reveal>
       </div>
+
+      {team.line ? (
+        <Reveal>
+          <section aria-label="Global line">
+            <DashHeading
+              kicker="Global line"
+              title={`${planConfig.upDown.maxScan} up · ${planConfig.upDown.maxScan} down`}
+              lede="Everyone who joined just before and just after you, nearest first. Paid slots are the active neighbours your stake pays up/down income to."
+            />
+            <LineTree line={team.line} />
+          </section>
+        </Reveal>
+      ) : null}
     </div>
   );
 }

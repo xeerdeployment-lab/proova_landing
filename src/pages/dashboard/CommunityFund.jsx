@@ -19,6 +19,36 @@ export default function CommunityFund() {
   const example = withdrawalBreakdown(exampleCents);
   const rate = formatBps(planConfig.withdrawal.deductionSplit.communityFundBps);
 
+  if (communityFund.supported === false || planConfig.withdrawal.deductionSplit.communityFundBps === 0) {
+    return (
+      <div className="space-y-8">
+        <section className="hero-surface grid gap-6 p-6 sm:p-8 md:grid-cols-[1fr_auto] md:items-center">
+          <div>
+            <p className="kicker text-mint/80">Community fund</p>
+            <h2 className="mt-2 text-2xl font-semibold tracking-[-0.02em]">Not part of the current staking contract</h2>
+            <p className="mt-2 max-w-xl text-sm leading-relaxed text-mist">
+              The deployed staking contract does not allocate any part of a withdrawal to a community fund. Each withdrawal is split {example.labels.member} to you,{" "}
+              {example.labels.upDown} to up/down income and {example.labels.deduction} to the rank pools, so nothing from your withdrawals is recorded here.
+            </p>
+          </div>
+          <span className="flex h-20 w-20 items-center justify-center rounded-3xl border border-line bg-white/[0.03] text-mist" aria-hidden="true">
+            <HandHeart size={34} />
+          </span>
+        </section>
+        <section className="dash-card p-5 sm:p-6">
+          <p className="kicker mb-3">Example · {formatCents(exampleCents)} withdrawal</p>
+          <BreakdownRows
+            rows={[
+              { label: `Paid to you (${example.labels.member})`, cents: example.memberCents },
+              { label: `Up/down allocation (${example.labels.upDown})`, cents: example.upDownCents },
+              { label: `Rank pools (${example.labels.deduction})`, cents: example.rankCents },
+            ]}
+          />
+        </section>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-8">
       <section className="hero-surface grid gap-6 p-6 sm:p-8 md:grid-cols-[1fr_auto] md:items-center">

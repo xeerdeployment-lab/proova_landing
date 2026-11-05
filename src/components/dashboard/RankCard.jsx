@@ -1,19 +1,15 @@
 import { Check, Clock, Compass, Hammer, Lock, Rocket } from "lucide-react";
 import { motion, useReducedMotion } from "motion/react";
-import { useDashboard } from "../../hooks/useDashboard";
 import cx from "../../lib/cx";
 import { formatDate } from "../../lib/dates";
 import { formatBps } from "../../lib/money";
 import { ease } from "../../lib/motion";
-import ProgressBar from "../ui/ProgressBar";
 import StatusBadge from "../ui/StatusBadge";
-import Countdown from "./Countdown";
 
 const icons = { initiator: Rocket, explorer: Compass, builder: Hammer };
 
 export default function RankCard({ rank, current = false, index = 0 }) {
   const reduce = useReducedMotion();
-  const { refresh } = useDashboard();
   const Icon = icons[rank.id] ?? Rocket;
   const achieved = rank.state === "achieved";
 
@@ -53,7 +49,7 @@ export default function RankCard({ rank, current = false, index = 0 }) {
 
       <h3 className="mt-5 text-xl font-semibold tracking-[-0.02em]">{rank.name}</h3>
       <p className="mt-1 text-sm text-mist">
-        <span className="num font-semibold text-snow">{formatBps(rank.deductionBps)}</span> of the withdrawal deduction pool
+        <span className="num font-semibold text-snow">{formatBps(rank.deductionBps)}</span> of every withdrawal, shared by holders
       </p>
 
       <ul className="mt-5 space-y-2.5 text-sm">
@@ -76,22 +72,15 @@ export default function RankCard({ rank, current = false, index = 0 }) {
         ))}
       </ul>
 
-      <div className="mt-auto pt-5">
-        <ProgressBar value={rank.directProgress / rank.directCount} size="sm" label={`${rank.name} referral progress`} showLabel={false} />
-        <p className="mt-2 text-xs text-mist">
-          {rank.state === "in-progress" ? (
-            <>
-              Deadline in <Countdown to={new Date(rank.deadline).toISOString()} onElapsed={refresh} className="text-warning" />
-            </>
-          ) : rank.state === "locked" ? (
-            "The 72-hour window starts with your first stake."
-          ) : rank.state === "missed" ? (
-            `Window closed ${formatDate(rank.deadline, true)}.`
-          ) : (
-            `Qualified within the window (closed ${formatDate(rank.deadline, true)}).`
-          )}
+      {rank.state !== "in-progress" ? (
+        <p className="mt-auto pt-5 text-xs text-mist">
+          {rank.state === "locked"
+            ? "The 72-hour window starts with your first stake."
+            : rank.state === "missed"
+              ? `Window closed ${formatDate(rank.deadline, true)}.`
+              : `Qualified within the window (closed ${formatDate(rank.deadline, true)}).`}
         </p>
-      </div>
+      ) : null}
     </motion.article>
   );
 }

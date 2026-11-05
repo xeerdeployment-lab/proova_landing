@@ -8,12 +8,14 @@ import { formatDate } from "../../lib/dates";
 import { formatCents } from "../../lib/money";
 import BreakdownRows from "../dashboard/BreakdownRows";
 import Modal from "../ui/Modal";
+import Select from "../ui/Select";
 import StatusBadge from "../ui/StatusBadge";
+import TxLink from "../ui/TxLink";
 import DataTable from "./DataTable";
 import Pagination from "./Pagination";
 
 const directionCopy = {
-  credit: "Credit to balance",
+  credit: "Reward",
   debit: "Debit from balance",
   external: "Paid from wallet",
   allocation: "Allocation (part of a related record)",
@@ -37,6 +39,24 @@ export function Amount({ row, className = "" }) {
     >
       {sign}
       {formatCents(row.amountCents)}
+    </span>
+  );
+}
+
+const relationTone = {
+  Upline: "bg-teal/15 text-teal",
+  Downline: "bg-accent/15 text-mint",
+  "Direct referral": "bg-electric/15 text-electric",
+};
+
+function Counterparty({ party }) {
+  if (!party) return <span className="text-mist">—</span>;
+  return (
+    <span className="flex min-w-0 flex-col items-start gap-1">
+      <span className={cx("rounded-full px-2 py-0.5 text-[0.68rem] font-semibold", relationTone[party.relation] ?? "bg-white/10 text-snow")}>{party.relation}</span>
+      <span className="num truncate text-xs text-snow" title={party.address}>
+        {party.address.slice(0, 8)}…{party.address.slice(-6)}
+      </span>
     </span>
   );
 }
@@ -67,14 +87,29 @@ export function TransactionDetail({ row, onClose }) {
               <dt className="kicker">Category</dt>
               <dd className="mt-1 text-snow">{categoryLabel(row.category)}</dd>
             </div>
+            {row.counterparty ? (
+              <div className="sm:col-span-3">
+                <dt className="kicker">From · {row.counterparty.relation}</dt>
+                <dd className="num mt-1 break-all text-snow">
+                  {row.counterparty.url ? (
+                    <a href={row.counterparty.url} target="_blank" rel="noreferrer" className="hover:text-mint">
+                      {row.counterparty.address}
+                    </a>
+                  ) : (
+                    row.counterparty.address
+                  )}
+                </dd>
+              </div>
+            ) : null}
             {row.relatedId ? (
-              <div>
-                <dt className="kicker">Related record</dt>
-                <dd className="num mt-1 text-snow">{row.relatedId}</dd>
+              <div className="sm:col-span-3">
+                <dt className="kicker">{row.txHash ? "Transaction hash" : "Related record"}</dt>
+                <dd className="num mt-1 break-all text-snow">{row.relatedId}</dd>
               </div>
             ) : null}
           </dl>
           <p className="leading-relaxed text-mist">{row.detail}</p>
+          <TxLink url={row.explorerUrl} />
           {row.allocations?.length ? (
             <div>
               <p className="kicker mb-3">Allocation breakdown</p>
@@ -113,7 +148,8 @@ export default function Ledger({
     const needle = query.trim().toLowerCase();
     return rows.filter((row) => {
       const day = localDay(row.at);
-      if (needle && !`${row.id} ${row.label} ${row.relatedId ?? ""} ${row.detail ?? ""}`.toLowerCase().includes(needle)) return false;
+      const party = row.counterparty ? `${row.counterparty.address} ${row.counterparty.relation}` : "";
+      if (needle && !`${row.id} ${row.label} ${row.relatedId ?? ""} ${row.detail ?? ""} ${party}`.toLowerCase().includes(needle)) return false;
       if (category !== "all" && row.category !== category) return false;
       if (status !== "all" && row.status !== status) return false;
       if (from && day < from) return false;
@@ -122,6 +158,7 @@ export default function Ledger({
     });
   }, [rows, query, category, status, from, to]);
 
+  const showFrom = useMemo(() => filtered.some((row) => row.counterparty), [filtered]);
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, pages);
   const slice = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
@@ -134,6 +171,10 @@ export default function Ledger({
     setter(event.target.value);
     setPage(1);
   };
+  const pick = (setter) => (value) => {
+    setter(value);
+    setPage(1);
+  };
 
   const exportRows = () => {
     if (!filtered.length) {
@@ -142,7 +183,7 @@ export default function Ledger({
     }
     downloadCsv(
       filename,
-      ["Reference", "Timestamp (UTC)", "Category", "Direction", "Amount (USD)", "Status", "Related record", "Detail", "Allocations", "Source"],
+      ["Reference", "Timestamp (UTC)", "Category", "Direction", "Amount (USD)", "Status", "Related record", "From address", "From relation", "Detail", "Allocations", "Source"],
       filtered.map((row) => [
         row.id,
         row.at,
@@ -151,9 +192,11 @@ export default function Ledger({
         (row.amountCents / 100).toFixed(2),
         row.status,
         row.relatedId ?? "",
+        row.counterparty?.address ?? "",
+        row.counterparty?.relation ?? "",
         row.detail,
         (row.allocations ?? []).map((item) => `${item.label}: ${(item.cents / 100).toFixed(2)}`).join("; "),
-        source === "demo" ? "demo" : "server",
+        source === "demo" ? "demo" : source === "chain" ? "chain" : "server",
       ]),
     );
     pushToast({ title: "Export ready", body: `${filtered.length} transaction${filtered.length === 1 ? "" : "s"} exported.`, tone: "success" });
@@ -171,28 +214,26 @@ export default function Ledger({
                 <input value={query} onChange={set(setQuery)} placeholder="Reference or keyword" className="field py-2.5 pl-9 text-sm" type="search" />
               </span>
             </label>
-            <label className={cx("text-xs text-mist", extra)}>
+            <div className={cx("text-xs text-mist", extra)}>
               Type
-              <select value={category} onChange={set(setCategory)} className="field mt-1.5 py-2.5 text-sm">
-                <option value="all">All types</option>
-                {categories.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className={cx("text-xs text-mist", extra)}>
+              <Select
+                label="Type"
+                value={category}
+                onChange={pick(setCategory)}
+                options={[{ value: "all", label: "All types" }, ...categories.map((item) => ({ value: item.id, label: item.label }))]}
+                className="mt-1.5 py-2.5 text-sm"
+              />
+            </div>
+            <div className={cx("text-xs text-mist", extra)}>
               Status
-              <select value={status} onChange={set(setStatus)} className="field mt-1.5 py-2.5 text-sm">
-                <option value="all">All statuses</option>
-                {ledgerStatuses.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+              <Select
+                label="Status"
+                value={status}
+                onChange={pick(setStatus)}
+                options={[{ value: "all", label: "All statuses" }, ...ledgerStatuses.map((item) => ({ value: item.id, label: item.label }))]}
+                className="mt-1.5 py-2.5 text-sm"
+              />
+            </div>
             <label className={cx("text-xs text-mist", extra)}>
               From
               <input type="date" value={from} max={to || undefined} onChange={set(setFrom)} className="field mt-1.5 py-2.5 text-sm" />
@@ -249,6 +290,7 @@ export default function Ledger({
               </span>
             ),
           },
+          ...(showFrom ? [{ key: "from", header: "From", cell: (row) => <Counterparty party={row.counterparty} /> }] : []),
           { key: "date", header: "Date", cell: (row) => <span className="whitespace-nowrap">{formatDate(row.at, true)}</span> },
           { key: "status", header: "Status", cell: (row) => <StatusBadge status={row.status} /> },
           { key: "amount", header: "Amount", align: "right", cell: (row) => <Amount row={row} /> },

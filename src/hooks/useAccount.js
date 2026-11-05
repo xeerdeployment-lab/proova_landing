@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { newIdempotencyKey } from "../services/api";
+import { ApiError } from "../services/errors";
 import { useDashboard } from "./useDashboard";
+
+export const overviewReadOnlyNote = "Overview mode is read-only. Staking, restaking, claims and withdrawals are turned off while you view another member.";
+
+/** True while an admin is viewing another member's account; every money-moving action is off. */
+export function useReadOnly() {
+  return useDashboard().readOnly;
+}
 
 /** The loaded member account. Pages render inside the shell's gate, so it is always present. */
 export function useAccount() {
@@ -20,10 +28,11 @@ export function useServerNow(tickMs = 1_000) {
 
 /**
  * Runs a money-moving request. One idempotency key is held for an attempt — including retries after
- * a network failure — so a double click or a resend can never create a second record.
+ * a network failure or an unconfirmed transaction — so a double click or a resend can never create a
+ * second record (on-chain, a retry waits for the transaction already sent).
  */
 export function useMutation(request) {
-  const { applyAccount } = useDashboard();
+  const { applyAccount, readOnly } = useDashboard();
   const [state, setState] = useState({ status: "idle", result: null, error: null });
   const key = useRef(null);
   const busy = useRef(false);
@@ -31,6 +40,11 @@ export function useMutation(request) {
   const submit = useCallback(
     async (args = {}) => {
       if (busy.current) return null;
+      // The admin overview shows another member's account; a transaction would be signed by the admin's own wallet.
+      if (readOnly) {
+        setState({ status: "error", result: null, error: new ApiError("read_only", overviewReadOnlyNote, 403) });
+        return null;
+      }
       busy.current = true;
       key.current ??= newIdempotencyKey();
       setState({ status: "submitting", result: null, error: null });
@@ -41,14 +55,14 @@ export function useMutation(request) {
         key.current = null;
         return result;
       } catch (error) {
-        if (error.code !== "network") key.current = null;
+        if (error.code !== "network" && error.code !== "tx_unconfirmed") key.current = null;
         setState({ status: "error", result: null, error });
         return null;
       } finally {
         busy.current = false;
       }
     },
-    [applyAccount, request],
+    [applyAccount, readOnly, request],
   );
 
   const reset = useCallback(() => {

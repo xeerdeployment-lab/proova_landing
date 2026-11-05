@@ -1,13 +1,16 @@
-import { Bell, ChevronRight, LogOut, Menu, Search, Wallet } from "lucide-react";
+import { Bell, ChevronRight, Home, LogOut, Menu, Search, Wallet } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { matchNav } from "../../data/navigation";
 import { useDashboard } from "../../hooks/useDashboard";
+import { useLogout } from "../../hooks/useLogout";
+import { useWalletAuth } from "../../hooks/useWalletAuth";
 import cx from "../../lib/cx";
 import { formatDate } from "../../lib/dates";
 import { initialsOf, shortAddress } from "../../lib/format";
 import { ease } from "../../lib/motion";
+import { networkName } from "../../services/api";
 import Logo from "../Logo";
 
 const destinations = {
@@ -23,11 +26,12 @@ const statusCopy = {
   api: { label: "Live", tone: "live", title: "Connected to the Axora member API" },
   demo: { label: "Demo ledger", tone: "warning", title: "Development build using local demo data" },
   offline: { label: "Offline", tone: "muted", title: "No member API is configured" },
+  chain: { label: networkName, tone: "live", title: `Reading the Proova staking contract on ${networkName}` },
 };
 
 function NetworkStatus() {
   const { source, status } = useDashboard();
-  const copy = status === "error" ? { label: "Unreachable", tone: "muted", title: "The member API did not respond" } : statusCopy[source];
+  const copy = status === "error" ? { label: "Unreachable", tone: "muted", title: source === "chain" ? "The blockchain RPC did not respond" : "The member API did not respond" } : statusCopy[source];
   return (
     <span className="hidden items-center gap-2 rounded-full border border-line bg-card/70 px-3 py-1.5 text-xs text-mist xl:inline-flex" title={copy.title}>
       <span className="live-dot" data-tone={copy.tone === "live" ? undefined : copy.tone} aria-hidden="true" />
@@ -36,8 +40,27 @@ function NetworkStatus() {
   );
 }
 
+const authCopy = {
+  "awaiting-signature": "Awaiting signature",
+  verifying: "Verifying…",
+  connecting: "Connecting…",
+  "wrong-network": "Wrong network",
+  "account-changed": "Account changed",
+  expired: "Session expired",
+};
+
 function WalletStatus() {
-  const { account, source } = useDashboard();
+  const { account, source, overviewAs } = useDashboard();
+  const auth = useWalletAuth();
+  if (source === "chain" && !auth.authenticated) {
+    return (
+      <span className="hidden items-center gap-2 rounded-full border border-line bg-card/70 px-3 py-1.5 text-xs text-mist md:inline-flex" role="status">
+        <Wallet size={14} aria-hidden="true" />
+        <span className="num">{auth.address ? shortAddress(auth.address) : "Not connected"}</span>
+        <span className="text-warning">{authCopy[auth.status] ?? "Not signed in"}</span>
+      </span>
+    );
+  }
   const address = account?.member.walletAddress;
   return (
     <span
@@ -45,11 +68,12 @@ function WalletStatus() {
         "hidden items-center gap-2 rounded-full border px-3 py-1.5 text-xs md:inline-flex",
         address ? "border-accent/25 bg-accent/[0.06] text-snow" : "border-line bg-card/70 text-mist",
       )}
-      title={address ? `${source === "demo" ? "Demo address" : "Linked address"} ${address}` : "No wallet is linked to this account"}
+      title={address ? `${overviewAs ? "Viewing (read-only)" : source === "demo" ? "Demo address" : "Linked address"} ${address}` : "No wallet is linked to this account"}
     >
       <Wallet size={14} className={address ? "text-accent" : "text-mist"} aria-hidden="true" />
       <span className="num">{address ? shortAddress(address) : "No wallet"}</span>
       {address && source === "demo" ? <span className="text-[0.625rem] font-semibold tracking-wider text-warning uppercase">Demo</span> : null}
+      {overviewAs ? <span className="text-[0.625rem] font-semibold tracking-wider text-electric uppercase">Viewing</span> : null}
     </span>
   );
 }
@@ -57,7 +81,10 @@ function WalletStatus() {
 export default function Topbar() {
   const { pathname } = useLocation();
   const current = matchNav(pathname);
-  const { setMobileOpen, setSearchOpen, notifications, unreadCount, markRead, account } = useDashboard();
+  const { setMobileOpen, setSearchOpen, notifications, unreadCount, markRead, account, readOnly, exitOverview } = useDashboard();
+  const auth = useWalletAuth();
+  const walletConnected = auth.authenticated || Boolean(auth.address);
+  const { logout, loggingOut } = useLogout();
   const reduce = useReducedMotion();
   const [menu, setMenu] = useState(false);
   const [alerts, setAlerts] = useState(false);
@@ -234,18 +261,46 @@ export default function Topbar() {
                 <div className="my-1 h-px bg-line" />
                 {[
                   ["/dashboard/profile", "Profile & Settings"],
-                  ["/dashboard/notifications", "Notifications"],
-                  ["/dashboard/help", "Help & Support"],
-                ].map(([to, label]) => (
+                  ["/dashboard/notifications", "Notifications"],                ].map(([to, label]) => (
                   <Link key={to} to={to} role="menuitem" className="block rounded-xl px-3 py-2.5 text-sm text-snow hover:bg-white/[0.04]" onClick={() => setMenu(false)}>
                     {label}
                   </Link>
                 ))}
                 <div className="my-1 h-px bg-line" />
                 <Link to="/" role="menuitem" className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm text-mist hover:bg-white/[0.04] hover:text-snow" onClick={() => setMenu(false)}>
-                  <LogOut size={14} aria-hidden="true" />
+                  <Home size={14} aria-hidden="true" />
                   Back to website
                 </Link>
+                {readOnly ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm text-danger hover:bg-danger/[0.08]"
+                    onClick={() => {
+                      setMenu(false);
+                      exitOverview();
+                    }}
+                  >
+                    <LogOut size={14} aria-hidden="true" />
+                    Exit overview
+                    <span className="ml-auto text-[0.65rem] text-mist">read-only</span>
+                  </button>
+                ) : walletConnected ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-left text-sm text-danger hover:bg-danger/[0.08]"
+                    disabled={loggingOut}
+                    onClick={() => {
+                      setMenu(false);
+                      logout();
+                    }}
+                  >
+                    <LogOut size={14} aria-hidden="true" />
+                    {loggingOut ? "Logging out…" : "Log out"}
+                    <span className="ml-auto text-[0.65rem] text-mist">disconnects wallet</span>
+                  </button>
+                ) : null}
               </motion.div>
             ) : null}
           </AnimatePresence>
